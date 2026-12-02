@@ -36,6 +36,24 @@ already has network access to the model host:
 kubectl exec -i deploy/<name> -- python - --model gemma-4-31b --suite freeform < gemma_toolcall_probe.py
 ```
 
+## Run it on Amazon Bedrock
+
+Bedrock names the model `google.gemma-4-31b` and serves it from its OpenAI-compatible
+`bedrock-mantle` endpoint. Gemma 4 needs the `/openai/v1` path there; `/v1` is rejected.
+Use a Bedrock API key, and change the region if yours is different.
+
+```bash
+export PROBE_BASE_URL=https://bedrock-mantle.us-east-1.api.aws/openai/v1
+export PROBE_API_KEY=...                             # a Bedrock API key
+
+# Schema keywords against the control: 16 arms, 20 calls each, 320 billable calls
+python gemma_toolcall_probe.py --model google.gemma-4-31b --suite keywords --history history
+```
+
+For a cheaper check, add `--arms control,minLength` to make 40 calls. See the
+[AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-google-gemma-4-31b.html)
+for current regions.
+
 ## Suites
 
 | Suite | What it changes | What it shows |
@@ -45,8 +63,9 @@ kubectl exec -i deploy/<name> -- python - --model gemma-4-31b --suite freeform <
 | `untyped-array` | Declares `conditions` as an array with untyped items, then as a string holding JSON text | The same, for arrays whose item shape is not declared |
 | `return-path` | Sends the same question with native tool calling, then with no `tools` and the call written as JSON text | Whether the damage is in the host's tool-call conversion |
 
-Each arm runs fresh (first user message only) and with history (one earlier call of the
-same tool and its result). Several faults are much worse with history. A full run of all
+Each arm runs fresh (first user message only) and, where it has a history version, with
+history (one earlier call of the same tool and its result). The `untyped-array` arms and
+the plain-text `return-path` arm only run fresh. Several faults are much worse with history. A full run of all
 suites with both histories is 820 calls at the default 20 samples.
 
 ## Reading the output
@@ -119,25 +138,59 @@ The exit status is 0 whatever the model returns, and 2 for a usage or configurat
 - **Calls are sequential** with a short pause. A full run costs up to 820 calls of at most
   1,024 output tokens each.
 
-## What we measured
+## What I measured
 
-On Gemma 4 31B through two hosts sharing one serving layer, late November 2026, 20 calls
-per arm with history. Your results may differ, and the behaviour changed once during the
-period without notice.
+Gemma 4 31B on Amazon Bedrock. Your results may differ, and the behaviour changed once during
+late November 2026 without notice.
+
+### Free-form objects and untyped arrays
+
+Run with this script in us-east-1 on 2 December 2026, 40 calls per arm, not streamed:
+
+| Arm | Fresh | With history |
+| --- | --- | --- |
+| Free-form objects as declared | 21/40 | 2/40 |
+| Free-form objects as JSON text | 16/40 | 40/40 |
+| Untyped array as declared | 0/40 | no history version |
+| Untyped array as JSON text | 40/40 | no history version |
+
+All 24 failures in the fresh JSON-text arm were the model writing a Lucene-style query such as
+`created:[2026-11-01 TO 2026-11-07]` instead of JSON. The text shows no stray punctuation, so
+this looks like the model's choice of format, not conversion damage.
+
+```bash
+python gemma_toolcall_probe.py --model google.gemma-4-31b --suite freeform,untyped-array --samples 40
+```
+
+### Schema keywords
+
+20 calls per arm with history. The paper's figures are from late November 2026. The rerun used
+this script in us-east-1 on 2 December 2026, not streamed, with the command in
+[Run it on Amazon Bedrock](#run-it-on-amazon-bedrock).
+
+| Arm | Paper | Rerun |
+| --- | --- | --- |
+| Control | 20/20 | 20/20 |
+| `minLength`, `maxLength` on a string | 0/20 | 0/20 |
+| `maxItems`, or `minLength` on array items | 0/20, an empty array every time | 0/20, an empty array every time |
+| `minItems` | 7/20 | 9/20 |
+| `pattern` on a free string | 17/20 | 15/20 |
+| `uniqueItems` | Rejected with HTTP 400 | Rejected with HTTP 400 |
+| `minimum`, `maximum`, `exclusiveMinimum`, `default`, `format`, date `pattern`, `enum`, `anyOf` with null | 20/20 | 20/20 |
+
+### Earlier free-form and untyped array figures
+
+These are the paper's Bedrock figures from late November 2026. The free-form rows came from a
+similar probe, not this script, and count calls whose keys arrived uncorrupted. This script is
+stricter: every check for the tool must pass, so the two sets are not directly comparable.
 
 | Arm | Result |
 | --- | --- |
-| Control | 20/20 |
-| `minLength`, `maxLength` on a string | 0/20 |
-| `maxItems`, or `minLength` on array items | 0/20, an empty array every time |
-| `minItems` | 3/20 to 7/20 |
-| `pattern` on a free string | 17/20 |
-| `uniqueItems` | Rejected with HTTP 400 |
-| `minimum`, `maximum`, `exclusiveMinimum`, `default`, `format`, `enum`, `anyOf` with null | 20/20 |
-| Free-form objects as declared | 0/20 |
-| Free-form objects as JSON text | 17/20 to 18/20 |
-| Untyped array as declared | 0/12 to 1/12 |
-| Untyped array as JSON text | 12/12 |
+| Free-form objects as declared, first question | 0/20 |
+| Free-form objects as JSON text, first question | 19/20, later 40/40 |
+| Free-form objects as JSON text, follow-up after an earlier call | 20/20 |
+| Untyped array as declared, fresh | 0/12 |
+| Untyped array as JSON text, fresh | 12/12 |
 
 ## Tests
 
@@ -147,3 +200,7 @@ pytest
 ```
 
 The tests are offline. Replies come from `httpx.MockTransport`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
