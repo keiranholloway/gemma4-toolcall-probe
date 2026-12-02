@@ -140,31 +140,12 @@ The exit status is 0 whatever the model returns, and 2 for a usage or configurat
 
 ## What I measured
 
-On Gemma 4 31B on Amazon Bedrock, late November 2026, 20 calls per arm with history unless
-the row says otherwise. The untyped array rows are 12 calls per arm. Your results may
-differ, and the behaviour changed once during the period without notice.
+Gemma 4 31B on Amazon Bedrock. Your results may differ, and the behaviour changed once during
+late November 2026 without notice.
 
-| Arm | Result |
-| --- | --- |
-| Control | 20/20 |
-| `minLength`, `maxLength` on a string | 0/20 |
-| `maxItems`, or `minLength` on array items | 0/20, an empty array every time |
-| `minItems` | 7/20 |
-| `pattern` on a free string | 17/20 |
-| `uniqueItems` | Rejected with HTTP 400 |
-| `minimum`, `maximum`, `exclusiveMinimum`, `default`, `format`, `enum`, `anyOf` with null | 20/20 |
-| Free-form objects as declared, first question | 0/20 |
-| Free-form objects as JSON text, first question | 19/20, later 40/40 |
-| Free-form objects as JSON text, follow-up after an earlier call | 20/20 |
-| Untyped array as declared | 0/12 |
-| Untyped array as JSON text | 12/12 |
+### Free-form objects and untyped arrays
 
-The free-form rows above came from a similar probe, not this script, and count calls whose
-keys arrived uncorrupted. This script is stricter: every check for the tool must pass.
-
-### Rerun with this script
-
-Bedrock, us-east-1, 2 December 2026, 40 calls per arm, not streamed:
+Run with this script in us-east-1 on 2 December 2026, 40 calls per arm, not streamed:
 
 | Arm | Fresh | With history |
 | --- | --- | --- |
@@ -180,6 +161,36 @@ this looks like the model's choice of format, not conversion damage.
 ```bash
 python gemma_toolcall_probe.py --model google.gemma-4-31b --suite freeform,untyped-array --samples 40
 ```
+
+### Schema keywords
+
+20 calls per arm with history. The paper's figures are from late November 2026. The rerun used
+this script in us-east-1 on 2 December 2026, not streamed, with the command in
+[Run it on Amazon Bedrock](#run-it-on-amazon-bedrock).
+
+| Arm | Paper | Rerun |
+| --- | --- | --- |
+| Control | 20/20 | 20/20 |
+| `minLength`, `maxLength` on a string | 0/20 | 0/20 |
+| `maxItems`, or `minLength` on array items | 0/20, an empty array every time | 0/20, an empty array every time |
+| `minItems` | 7/20 | 9/20 |
+| `pattern` on a free string | 17/20 | 15/20 |
+| `uniqueItems` | Rejected with HTTP 400 | Rejected with HTTP 400 |
+| `minimum`, `maximum`, `exclusiveMinimum`, `default`, `format`, date `pattern`, `enum`, `anyOf` with null | 20/20 | 20/20 |
+
+### Earlier free-form and untyped array figures
+
+These are the paper's Bedrock figures from late November 2026. The free-form rows came from a
+similar probe, not this script, and count calls whose keys arrived uncorrupted. This script is
+stricter: every check for the tool must pass, so the two sets are not directly comparable.
+
+| Arm | Result |
+| --- | --- |
+| Free-form objects as declared, first question | 0/20 |
+| Free-form objects as JSON text, first question | 19/20, later 40/40 |
+| Free-form objects as JSON text, follow-up after an earlier call | 20/20 |
+| Untyped array as declared, fresh | 0/12 |
+| Untyped array as JSON text, fresh | 12/12 |
 
 ## Tests
 
