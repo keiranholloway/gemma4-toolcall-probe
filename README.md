@@ -36,6 +36,24 @@ already has network access to the model host:
 kubectl exec -i deploy/<name> -- python - --model gemma-4-31b --suite freeform < gemma_toolcall_probe.py
 ```
 
+## Run it on Amazon Bedrock
+
+Bedrock names the model `google.gemma-4-31b` and serves it from its OpenAI-compatible
+`bedrock-mantle` endpoint. Gemma 4 needs the `/openai/v1` path there; `/v1` is rejected.
+Use a Bedrock API key, and change the region if yours is different.
+
+```bash
+export PROBE_BASE_URL=https://bedrock-mantle.us-east-1.api.aws/openai/v1
+export PROBE_API_KEY=...                             # a Bedrock API key
+
+# Schema keywords against the control: 16 arms, 20 calls each, 320 billable calls
+python gemma_toolcall_probe.py --model google.gemma-4-31b --suite keywords --history history
+```
+
+For a cheaper check, add `--arms control,minLength` to make 40 calls. See the
+[AWS model card](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-google-gemma-4-31b.html)
+for current regions.
+
 ## Suites
 
 | Suite | What it changes | What it shows |
@@ -119,24 +137,25 @@ The exit status is 0 whatever the model returns, and 2 for a usage or configurat
 - **Calls are sequential** with a short pause. A full run costs up to 820 calls of at most
   1,024 output tokens each.
 
-## What we measured
+## What I measured
 
-On Gemma 4 31B through two hosts sharing one serving layer, late November 2026, 20 calls
-per arm with history. Your results may differ, and the behaviour changed once during the
-period without notice.
+On Gemma 4 31B on Amazon Bedrock, late November 2026, 20 calls per arm with history unless
+the row says otherwise. The untyped array rows are 12 calls per arm. Your results may
+differ, and the behaviour changed once during the period without notice.
 
 | Arm | Result |
 | --- | --- |
 | Control | 20/20 |
 | `minLength`, `maxLength` on a string | 0/20 |
 | `maxItems`, or `minLength` on array items | 0/20, an empty array every time |
-| `minItems` | 3/20 to 7/20 |
+| `minItems` | 7/20 |
 | `pattern` on a free string | 17/20 |
 | `uniqueItems` | Rejected with HTTP 400 |
 | `minimum`, `maximum`, `exclusiveMinimum`, `default`, `format`, `enum`, `anyOf` with null | 20/20 |
-| Free-form objects as declared | 0/20 |
-| Free-form objects as JSON text | 17/20 to 18/20 |
-| Untyped array as declared | 0/12 to 1/12 |
+| Free-form objects as declared, first question | 0/20 |
+| Free-form objects as JSON text, first question | 19/20, later 40/40 |
+| Free-form objects as JSON text, follow-up after an earlier call | 20/20 |
+| Untyped array as declared | 0/12 |
 | Untyped array as JSON text | 12/12 |
 
 ## Tests
@@ -147,3 +166,7 @@ pytest
 ```
 
 The tests are offline. Replies come from `httpx.MockTransport`.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
