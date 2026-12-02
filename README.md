@@ -63,8 +63,9 @@ for current regions.
 | `untyped-array` | Declares `conditions` as an array with untyped items, then as a string holding JSON text | The same, for arrays whose item shape is not declared |
 | `return-path` | Sends the same question with native tool calling, then with no `tools` and the call written as JSON text | Whether the damage is in the host's tool-call conversion |
 
-Each arm runs fresh (first user message only) and with history (one earlier call of the
-same tool and its result). Several faults are much worse with history. A full run of all
+Each arm runs fresh (first user message only) and, where it has a history version, with
+history (one earlier call of the same tool and its result). The `untyped-array` arms and
+the plain-text `return-path` arm only run fresh. Several faults are much worse with history. A full run of all
 suites with both histories is 820 calls at the default 20 samples.
 
 ## Reading the output
@@ -157,6 +158,28 @@ differ, and the behaviour changed once during the period without notice.
 | Free-form objects as JSON text, follow-up after an earlier call | 20/20 |
 | Untyped array as declared | 0/12 |
 | Untyped array as JSON text | 12/12 |
+
+The free-form rows above came from a similar probe, not this script, and count calls whose
+keys arrived uncorrupted. This script is stricter: every check for the tool must pass.
+
+### Rerun with this script
+
+Bedrock, us-east-1, 2 December 2026, 40 calls per arm, not streamed:
+
+| Arm | Fresh | With history |
+| --- | --- | --- |
+| Free-form objects as declared | 21/40 | 2/40 |
+| Free-form objects as JSON text | 16/40 | 40/40 |
+| Untyped array as declared | 0/40 | no history version |
+| Untyped array as JSON text | 40/40 | no history version |
+
+All 24 failures in the fresh JSON-text arm were the model writing a Lucene-style query such as
+`created:[2026-11-01 TO 2026-11-07]` instead of JSON. The text shows no stray punctuation, so
+this looks like the model's choice of format, not conversion damage.
+
+```bash
+python gemma_toolcall_probe.py --model google.gemma-4-31b --suite freeform,untyped-array --samples 40
+```
 
 ## Tests
 
